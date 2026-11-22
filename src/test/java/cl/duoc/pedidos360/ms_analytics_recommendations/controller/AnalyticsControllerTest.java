@@ -1,21 +1,25 @@
 package cl.duoc.pedidos360.ms_analytics_recommendations.controller;
 
+import cl.duoc.pedidos360.ms_analytics_recommendations.config.SecurityConfig;
 import cl.duoc.pedidos360.ms_analytics_recommendations.dto.ProductScoreResponse;
 import cl.duoc.pedidos360.ms_analytics_recommendations.dto.RecommendationResponse;
 import cl.duoc.pedidos360.ms_analytics_recommendations.dto.SummaryResponse;
 import cl.duoc.pedidos360.ms_analytics_recommendations.security.JwtClaims;
 import cl.duoc.pedidos360.ms_analytics_recommendations.service.AnalyticsService;
 import cl.duoc.pedidos360.ms_analytics_recommendations.service.RecommendationService;
+import cl.duoc.pedidos360.ms_analytics_recommendations.support.TokenDePrueba;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,11 +33,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Capa web: services mockeados; interceptor y JwtClaims reales */
 @WebMvcTest(AnalyticsController.class)
-@Import(JwtClaims.class)
+@Import({JwtClaims.class, SecurityConfig.class})
 class AnalyticsControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** Decoder con la llave RSA de prueba + validadores de producción (sin red) */
+    @TestBean
+    private JwtDecoder jwtDecoder;
+
+    static JwtDecoder jwtDecoder() {
+        return TokenDePrueba.decoder();
+    }
 
     @MockitoBean
     private RecommendationService recommendationService;
@@ -41,9 +53,15 @@ class AnalyticsControllerTest {
     @MockitoBean
     private AnalyticsService analyticsService;
 
+    /**
+     * Mismos claims de siempre, pero firmados con la llave RSA de prueba (SecurityConfig ahora valida la firma).
+     * Si el payload no trae scp se agrega "analytics.read", el scope que exige el Gateway.
+     */
+    @SuppressWarnings("unchecked")
     private static String token(String payloadJson) {
-        Base64.Encoder enc = Base64.getUrlEncoder().withoutPadding();
-        return "Bearer eyJhbGciOiJub25lIn0." + enc.encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8)) + ".firma";
+        Map<String, Object> claims = new HashMap<>(JsonMapper.builder().build().readValue(payloadJson, Map.class));
+        claims.putIfAbsent("scp", "analytics.read");
+        return TokenDePrueba.bearer(claims);
     }
 
     private static final String TOKEN_ANA = token("{\"oid\":\"ana\",\"roles\":[\"User\"]}");

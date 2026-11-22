@@ -61,8 +61,24 @@ son las **últimas no nulas** que llegaron en cualquier evento.
 Limitación: el servicio solo conoce los productos que aparecieron en algún evento y devuelve
 `productId`, categoría y marca (el nombre y el precio los obtiene el frontend desde productos-service).
 
+## Seguridad (JWT de Azure Entra ID)
+El servicio valida el token por su cuenta, además del API Gateway (`config/SecurityConfig`):
+- **Firma** con las llaves públicas de Azure (JWKS; se descargan con el primer token, no al arrancar).
+- **Emisor** `https://login.microsoftonline.com/<tenant>/v2.0`, **audiencia** `api://<client-id>` o `<client-id>`
+  y **expiración** (60 s de tolerancia).
+- `scp` → `SCOPE_xxx`, `roles` → `ROLE_xxx`. Cualquier ruta no listada está denegada.
+- **401**: sin token o token inválido (firma, emisor, audiencia, expirado). **403**: token válido sin el scope.
+
+| Método | Ruta | Scope |
+|---|---|---|
+| GET | `/analytics/recommendations/{userId}` | `analytics.read` |
+| GET | `/analytics/top-products` | `analytics.read` |
+| GET | `/analytics/summary` | `analytics.read` |
+
+Los permisos de la tabla de abajo (mismo usuario, Admin) se revisan después, en `JwtClaims`, y no cambiaron.
+
 ## Endpoints
-**Todos exigen token** (`Authorization: Bearer <jwt>`). Sin token o con un token ilegible → **401**.
+**Todos exigen un token válido con `analytics.read`** (si no, 401/403 según la sección anterior).
 
 | Método | Ruta | Permiso |
 |---|---|---|
@@ -114,6 +130,8 @@ Limitación: el servicio solo conoce los productos que aparecieron en algún eve
 ## Variables de entorno
 | Variable | Por defecto | Descripción |
 |---|---|---|
+| `AZURE_TENANT_ID` | tenant del proyecto | Tenant de Entra ID (emisor y JWKS) |
+| `AZURE_CLIENT_ID` | client ID de la API | Audiencia válida del token |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Brokers Kafka |
 | `KAFKA_LISTENER_AUTO_STARTUP` | `true` | Arrancar el consumidor |
 | `DB_USERNAME` / `DB_PASSWORD` | `sa` / vacío | H2 |
