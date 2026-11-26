@@ -3,6 +3,7 @@ package cl.duoc.pedidos360.ms_analytics_recommendations.controller;
 import cl.duoc.pedidos360.ms_analytics_recommendations.config.SecurityConfig;
 import cl.duoc.pedidos360.ms_analytics_recommendations.dto.ProductScoreResponse;
 import cl.duoc.pedidos360.ms_analytics_recommendations.dto.RecommendationResponse;
+import cl.duoc.pedidos360.ms_analytics_recommendations.dto.RecommendedProductResponse;
 import cl.duoc.pedidos360.ms_analytics_recommendations.dto.SummaryResponse;
 import cl.duoc.pedidos360.ms_analytics_recommendations.security.JwtClaims;
 import cl.duoc.pedidos360.ms_analytics_recommendations.service.AnalyticsService;
@@ -18,12 +19,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -82,25 +86,30 @@ class AnalyticsControllerTest {
 
     @Test
     void recomendacionesPropias_200() throws Exception {
-        when(recommendationService.recomendar("ana")).thenReturn(new RecommendationResponse("ana", true,
-                List.of("Deportivo"), List.of("Casio"), List.of(new ProductScoreResponse(1L, "Deportivo", "Casio", 10))));
+        when(recommendationService.recomendar("ana", TOKEN_ANA)).thenReturn(new RecommendationResponse("ana", true,
+                List.of("Deportivo"), List.of("Casio"), List.of(new RecommendedProductResponse(1L, "Casio G-Shock", new BigDecimal("89990"),
+                        "https://img/1.png", "Deportivo", "Casio", 10, "Porque te interesan los relojes Deportivo"))));
 
         mockMvc.perform(get("/analytics/recommendations/ana").header("Authorization", TOKEN_ANA))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.basadoEnHistorial").value(true))
-                .andExpect(jsonPath("$.productos[0].productId").value(1));
+                .andExpect(jsonPath("$.productos[0].productId").value(1))
+                .andExpect(jsonPath("$.productos[0].nombre").value("Casio G-Shock"))
+                .andExpect(jsonPath("$.productos[0].precio").value(89990))
+                .andExpect(jsonPath("$.productos[0].imagenUrl").value("https://img/1.png"))
+                .andExpect(jsonPath("$.productos[0].motivo").value("Porque te interesan los relojes Deportivo"));
     }
 
     @Test
     void recomendacionesDeOtro_sinAdmin_403() throws Exception {
         mockMvc.perform(get("/analytics/recommendations/luis").header("Authorization", TOKEN_ANA))
                 .andExpect(status().isForbidden());
-        verify(recommendationService, never()).recomendar("luis");
+        verify(recommendationService, never()).recomendar(eq("luis"), any());
     }
 
     @Test
     void recomendacionesDeOtro_conAdmin_200() throws Exception {
-        when(recommendationService.recomendar("luis"))
+        when(recommendationService.recomendar("luis", TOKEN_ADMIN))
                 .thenReturn(new RecommendationResponse("luis", false, List.of(), List.of(), List.of()));
 
         mockMvc.perform(get("/analytics/recommendations/luis").header("Authorization", TOKEN_ADMIN))

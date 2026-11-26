@@ -50,16 +50,27 @@ que se agregó y quitó varias veces queda en 0, nunca en negativo. La categorí
 son las **últimas no nulas** que llegaron en cualquier evento.
 
 ## Recomendaciones (algoritmo)
+0. **Candidatos:** el **catálogo real** de productos-service (`GET /productos`), cada reloj con su
+   popularidad global (0 si nadie lo ha visto). Así un reloj nuevo también puede recomendarse.
 1. **Afinidad:** se suma el puntaje del usuario en cada producto a la categoría y la marca de ese producto.
-   Se toman sus **3 categorías** y **3 marcas** favoritas.
-2. **Candidatos:** productos de esas categorías o marcas, ordenados por **popularidad global**.
-   Un producto que nunca recibió categoría no entra por categoría (sí por marca y sí en top-products).
+   Se toman sus **3 categorías** y **3 marcas** favoritas. Un reloj borrado del catálogo no aporta afinidad.
+2. Primero los candidatos de esas categorías o marcas, ordenados por **popularidad global**.
+   Un producto sin categoría no entra por categoría (sí por marca).
 3. Se excluyen los productos que el usuario **ya compró** (`CART_CONFIRMED`).
-4. Se devuelven **hasta 5**; si faltan, se completa con los top globales. **Sin historial** →
-   top globales y `basadoEnHistorial: false`.
+4. Se devuelven **hasta 5**; si faltan, se completa con los más populares. **Sin historial** →
+   los más populares y `basadoEnHistorial: false`.
 
-Limitación: el servicio solo conoce los productos que aparecieron en algún evento y devuelve
-`productId`, categoría y marca (el nombre y el precio los obtiene el frontend desde productos-service).
+Cada producto trae `nombre`, `precio`, `imagenUrl` (del catálogo) y `motivo`:
+"Porque te interesan los relojes X" (categoría), "Porque te interesa la marca X", "Popular en la tienda"
+o "Te puede gustar". El frontend no necesita llamadas extra.
+
+### Llamada a productos-service (servicio a servicio)
+- Se **reenvía el JWT del usuario**. Todos los scopes son del mismo app registration (`api://<client-id>`),
+  así que el token ya trae `productos.read` y productos-service lo valida completo (firma, emisor,
+  audiencia, expiración y scope). No hay secreto nuevo.
+- **Fail-open:** si productos-service no responde (timeout `PRODUCTOS_TIMEOUT_MS`), da error o rechaza
+  el token, se recomienda solo con los productos conocidos por los eventos (`nombre`, `precio` e
+  `imagenUrl` salen `null`). La petición del usuario no falla.
 
 ## Seguridad (JWT de Azure Entra ID)
 El servicio valida el token por su cuenta, además del API Gateway (`config/SecurityConfig`):
@@ -94,8 +105,10 @@ Los permisos de la tabla de abajo (mismo usuario, Admin) se revisan después, en
   "topCategorias": ["Elegante"],
   "topMarcas": ["Omega", "Rolex"],
   "productos": [
-    { "productId": 3, "category": "Elegante", "brand": "Rolex", "score": 30 },
-    { "productId": 6, "category": "Elegante", "brand": "Omega", "score": 10 }
+    { "productId": 3, "nombre": "Rolex Submariner", "precio": 9500000, "imagenUrl": "https://.../3.png",
+      "category": "Elegante", "brand": "Rolex", "score": 30, "motivo": "Porque te interesan los relojes Elegante" },
+    { "productId": 9, "nombre": "Tissot PRX", "precio": 450000, "imagenUrl": "https://.../9.png",
+      "category": "Elegante", "brand": "Tissot", "score": 0, "motivo": "Porque te interesan los relojes Elegante" }
   ]
 }
 ```
@@ -136,6 +149,8 @@ Los permisos de la tabla de abajo (mismo usuario, Admin) se revisan después, en
 | `KAFKA_LISTENER_AUTO_STARTUP` | `true` | Arrancar el consumidor |
 | `DB_USERNAME` / `DB_PASSWORD` | `sa` / vacío | H2 |
 | `SPRING_PROFILES_ACTIVE` | — | `prod` en el servidor |
+| `PRODUCTOS_URL` | `http://localhost:8081` | productos-service (en la EC2: `http://productos-service:8081`) |
+| `PRODUCTOS_TIMEOUT_MS` | `1500` | Espera máxima a productos-service antes del fail-open |
 
 ## Cómo probarlo
 ```bash

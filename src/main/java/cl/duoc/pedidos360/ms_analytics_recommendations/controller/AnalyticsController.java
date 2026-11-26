@@ -31,12 +31,12 @@ public class AnalyticsController {
     private final AnalyticsService analyticsService;
     private final JwtClaims jwtClaims;
 
-    /** Propias, o de cualquier usuario si es Admin */
+    /** Propias, o de cualquier usuario si es Admin. El token se reenvía a productos-service para leer el catálogo */
     @GetMapping("/recommendations/{userId}")
     public RecommendationResponse recomendaciones(@RequestHeader("Authorization") String authHeader,
                                                   @PathVariable String userId) {
         jwtClaims.verificarMismoUsuario(authHeader, userId);
-        return recommendationService.recomendar(userId);
+        return recommendationService.recomendar(userId, authHeader);
     }
 
     /** Cualquier token válido */
